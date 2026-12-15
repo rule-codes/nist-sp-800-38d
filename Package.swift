@@ -15,14 +15,14 @@ let package = Package(
         .library(name: "NIST SP 800-38D", targets: ["NIST SP 800-38D"])
     ],
     dependencies: [
-        .package(url: "https://github.com/rule-codes/nist", branch: "main"),
+        .package(url: "https://github.com/rule-codes/nist-sp-800", branch: "main"),
         .package(url: "https://github.com/rule-codes/nist-fips-197", branch: "main"),
     ],
     targets: [
         .target(
             name: "NIST SP 800-38D",
             dependencies: [
-                .product(name: "NIST", package: "nist"),
+                .product(name: "NIST SP 800", package: "nist-sp-800"),
                 .product(name: "NIST FIPS 197", package: "nist-fips-197"),
             ]
         ),

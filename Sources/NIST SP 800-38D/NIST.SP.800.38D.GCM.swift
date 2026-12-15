@@ -1,4 +1,4 @@
-public import NIST
+public import NIST_SP_800
 public import NIST_FIPS_197
 
 extension NIST.SP.`800`.`38D` {
