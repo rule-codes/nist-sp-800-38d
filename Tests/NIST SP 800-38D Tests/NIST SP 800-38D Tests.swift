@@ -1,5 +1,6 @@
-import NIST_SP_800_38D
 import Testing
+
+@testable import NIST_SP_800_38D
 
 extension NIST.SP.`800`.`38D`.GCM {
     @Suite
@@ -198,6 +199,85 @@ extension NIST.SP.`800`.`38D`.GCM {
             let sealed = NIST.SP.`800`.`38D`.Sealed(ciphertext: [], tag: [UInt8](repeating: 0, count: 11))
             #expect(throws: NIST.SP.`800`.`38D`.Error.tagLength(11)) {
                 try gcm.decrypt(sealed, initializationVector: hex("cafebabefacedbaddecaf888"))
+            }
+        }
+
+        static func random(_ count: Int) -> [UInt8] {
+            var generator = SystemRandomNumberGenerator()
+            return (0..<count).map { _ in UInt8.random(in: .min ... .max, using: &generator) }
+        }
+
+        static func seal(
+            _ gcm: NIST.SP.`800`.`38D`.GCM,
+            _ plaintext: [UInt8],
+            initializationVector: [UInt8],
+            data: [UInt8]
+        ) throws -> [UInt8] {
+            try [UInt8](capacity: plaintext.count + 16) {
+                (output: inout OutputSpan<UInt8>) throws(NIST.SP.`800`.`38D`.Error) in
+                try gcm.seal(plaintext.span, initializationVector: initializationVector.span, authenticating: data.span, into: &output)
+            }
+        }
+
+        @Test(arguments: [16, 32])
+        func `sealing and opening into spans equal the array forms`(_ keyLength: Int) throws {
+            let gcm = NIST.SP.`800`.`38D`.GCM(key: try NIST.FIPS.`197`.Key(Self.random(keyLength)))
+            for count in Array(0...70) + [16384] {
+                let plaintext = Self.random(count)
+                let initializationVector = Self.random(12)
+                let data = Self.random(count % 23)
+                let sealed = try Self.seal(gcm, plaintext, initializationVector: initializationVector, data: data)
+                let expected = try gcm.encrypt(plaintext, initializationVector: initializationVector, authenticating: data)
+                #expect(sealed == expected.ciphertext + expected.tag)
+                let opened = try [UInt8](capacity: count) {
+                    (output: inout OutputSpan<UInt8>) throws(NIST.SP.`800`.`38D`.Error) in
+                    try gcm.open(sealed.span, initializationVector: initializationVector.span, authenticating: data.span, into: &output)
+                }
+                #expect(opened == plaintext)
+            }
+        }
+
+        @Test
+        func `an open that fails leaves the output as it was`() throws {
+            let gcm = NIST.SP.`800`.`38D`.GCM(key: try NIST.FIPS.`197`.Key(Self.random(16)))
+            let initializationVector = Self.random(12)
+            var sealed = try Self.seal(gcm, Self.random(100), initializationVector: initializationVector, data: [])
+            sealed[50] ^= 1
+            var written = -1
+            let output = [UInt8](capacity: 200) { (output: inout OutputSpan<UInt8>) in
+                output.append(7)
+                #expect(throws: NIST.SP.`800`.`38D`.Error.authentication) {
+                    try gcm.open(sealed.span, initializationVector: initializationVector.span, authenticating: [UInt8]().span, into: &output)
+                }
+                written = output.count
+            }
+            #expect(written == 1)
+            #expect(output == [7])
+        }
+
+        static func reference(_ left: UInt128, _ right: UInt128) -> UInt128 {
+            var product: UInt128 = 0
+            var multiple = right
+            for bit in 0..<128 {
+                if (left >> UInt128(127 - bit)) & 1 == 1 {
+                    product ^= multiple
+                }
+                multiple = multiple & 1 == 1 ? (multiple >> 1) ^ (0xe1 << 120) : multiple >> 1
+            }
+            return product
+        }
+
+        @Test
+        func `the multiplication of GHASH equals the bit-by-bit one of section 6.3`() {
+            var generator = SystemRandomNumberGenerator()
+            var values: [UInt128] = [0, 1, .max, 1 << 127, 0xe1 << 120]
+            for _ in 0..<200 {
+                values.append(UInt128.random(in: .min ... .max, using: &generator))
+            }
+            for left in values {
+                let right = UInt128.random(in: .min ... .max, using: &generator)
+                #expect(NIST.SP.`800`.`38D`.GCM.multiply(left, right) == Self.reference(left, right))
+                #expect(NIST.SP.`800`.`38D`.GCM.multiply(left, left) == Self.reference(left, left))
             }
         }
     }
