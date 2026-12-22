@@ -11,3 +11,5 @@ extension NIST.SP.`800`.`38D` {
         }
     }
 }
+
+extension NIST.SP.`800`.`38D`.Sealed: Swift.Hashable {}
