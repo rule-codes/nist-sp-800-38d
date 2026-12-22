@@ -33,7 +33,7 @@ extension NIST.SP.`800`.`38D`.GCM {
         into output: inout OutputSpan<UInt8>
     ) throws(NIST.SP.`800`.`38D`.Error) {
         guard plaintext.count <= Self.maximumTextLength else { throw .textLength(plaintext.count) }
-        precondition(output.freeCapacity >= plaintext.count + Self.tagLength, "the output has no room for the sealed text")
+        precondition(output.freeCapacity >= plaintext.count + Self.tagLength)
         let counter = try preCounter(initializationVector)
         var state: UInt128 = 0
         hash(data, into: &state)
@@ -88,7 +88,7 @@ extension NIST.SP.`800`.`38D`.GCM {
     ) throws(NIST.SP.`800`.`38D`.Error) {
         guard Self.tagLengths.contains(tag.count) else { throw .tagLength(tag.count) }
         guard ciphertext.count <= Self.maximumTextLength else { throw .textLength(ciphertext.count) }
-        precondition(output.freeCapacity >= ciphertext.count, "the output has no room for the plaintext")
+        precondition(output.freeCapacity >= ciphertext.count)
         let counter = try preCounter(initializationVector)
         var state: UInt128 = 0
         hash(data, into: &state)
