@@ -37,25 +37,9 @@ extension NIST.SP.`800`.`38D`.GCM {
         let counter = try preCounter(initializationVector)
         var state: UInt128 = 0
         hash(data, into: &state)
-        var stream = InlineArray<128, UInt8>(repeating: 0)
-        var next = Self.increment(counter)
-        var offset = 0
-        while offset < plaintext.count {
-            let count = min(128, plaintext.count - offset)
-            keystream(&stream, from: &next)
-            for index in 0..<count {
-                let byte = plaintext[offset + index] ^ stream[index]
-                stream[index] = byte
-                output.append(byte)
-            }
-            for index in count..<128 {
-                stream[index] = 0
-            }
-            for block in stride(from: 0, to: count, by: 16) {
-                state = Self.multiply(state ^ Self.element(stream.span, at: block), subkey)
-            }
-            offset += count
-        }
+        let start = output.count
+        crypt(plaintext, from: Self.increment(counter), into: &output)
+        hash(output.span.extracting(start..<output.count), into: &state)
         let tag = tag(state, data: data.count, text: plaintext.count, counter: counter)
         for index in 0..<16 {
             output.append(UInt8(truncatingIfNeeded: tag >> UInt128(8 * (15 - index))))
@@ -99,17 +83,7 @@ extension NIST.SP.`800`.`38D`.GCM {
             difference |= UInt8(truncatingIfNeeded: expected >> UInt128(8 * (15 - index))) ^ tag[index]
         }
         guard difference == 0 else { throw .authentication }
-        var stream = InlineArray<128, UInt8>(repeating: 0)
-        var next = Self.increment(counter)
-        var offset = 0
-        while offset < ciphertext.count {
-            let count = min(128, ciphertext.count - offset)
-            keystream(&stream, from: &next)
-            for index in 0..<count {
-                output.append(ciphertext[offset + index] ^ stream[index])
-            }
-            offset += count
-        }
+        crypt(ciphertext, from: Self.increment(counter), into: &output)
     }
 }
 
@@ -148,15 +122,10 @@ extension NIST.SP.`800`.`38D`.GCM {
 }
 
 extension NIST.SP.`800`.`38D`.GCM {
-    @usableFromInline
     static func element(_ bytes: Span<UInt8>, at offset: Int) -> UInt128 {
         if offset + 16 <= bytes.count {
-            var high: UInt64 = 0
-            var low: UInt64 = 0
-            for index in 0..<8 {
-                high = high << 8 | UInt64(bytes[offset + index])
-                low = low << 8 | UInt64(bytes[offset + 8 + index])
-            }
+            let high = bytes.bytes.load(fromByteOffset: offset, as: UInt64.self, .bigEndian)
+            let low = bytes.bytes.load(fromByteOffset: offset + 8, as: UInt64.self, .bigEndian)
             return UInt128(high) << 64 | UInt128(low)
         }
         var value: UInt128 = 0
@@ -166,6 +135,12 @@ extension NIST.SP.`800`.`38D`.GCM {
             value = value << 8 | UInt128(byte)
         }
         return value
+    }
+
+    static func write(_ element: UInt128, to bytes: inout MutableSpan<UInt8>, at offset: Int) {
+        var raw = bytes.mutableBytes
+        raw.storeBytes(of: UInt64(truncatingIfNeeded: element >> 64), toByteOffset: offset, as: UInt64.self, .bigEndian)
+        raw.storeBytes(of: UInt64(truncatingIfNeeded: element), toByteOffset: offset + 8, as: UInt64.self, .bigEndian)
     }
 
     @inlinable
@@ -254,7 +229,6 @@ extension NIST.SP.`800`.`38D`.GCM {
         return upper ^ folded ^ folded >> 1 ^ folded >> 2 ^ folded >> 7
     }
 
-    @usableFromInline
     static func increment(_ counter: UInt128) -> UInt128 {
         let high = counter & ~UInt128(UInt32.max)
         let low = UInt32(truncatingIfNeeded: counter) &+ 1
@@ -267,15 +241,27 @@ extension NIST.SP.`800`.`38D`.GCM {
         }
     }
 
-    func keystream(_ stream: inout InlineArray<128, UInt8>, from counter: inout UInt128) {
-        for block in 0..<8 {
-            for index in 0..<16 {
-                stream[16 * block + index] = UInt8(truncatingIfNeeded: counter >> UInt128(8 * (15 - index)))
+    func crypt(_ text: Span<UInt8>, from counter: UInt128, into output: inout OutputSpan<UInt8>) {
+        let start = output.count
+        output.append(repeating: 0, count: text.count)
+        var written = output.mutableSpan
+        var counter = counter
+        var storage = InlineArray<512, UInt8>(repeating: 0)
+        for offset in stride(from: 0, to: text.count, by: 512) {
+            let input = text.extracting(offset..<min(offset + 512, text.count))
+            let blocks = (input.count + 15) / 16
+            var whole = storage.mutableSpan
+            var stream = whole._mutatingExtracting(0..<(16 * blocks))
+            for block in 0..<blocks {
+                Self.write(counter, to: &stream, at: 16 * block)
+                counter = Self.increment(counter)
             }
-            counter = Self.increment(counter)
+            key.encrypt(&stream)
+            var target = written._mutatingExtracting((start + offset)..<(start + offset + input.count))
+            for index in input.indices {
+                target[index] = input[index] ^ stream[index]
+            }
         }
-        var span = stream.mutableSpan
-        key.encrypt(&span)
     }
 
     func preCounter(_ initializationVector: Span<UInt8>) throws(NIST.SP.`800`.`38D`.Error) -> UInt128 {
@@ -293,10 +279,8 @@ extension NIST.SP.`800`.`38D`.GCM {
         let lengths = UInt128(UInt64(data) &* 8) << 64 | UInt128(UInt64(text) &* 8)
         let state = Self.multiply(state ^ lengths, subkey)
         var mask = InlineArray<16, UInt8>(repeating: 0)
-        for index in 0..<16 {
-            mask[index] = UInt8(truncatingIfNeeded: counter >> UInt128(8 * (15 - index)))
-        }
         var span = mask.mutableSpan
+        Self.write(counter, to: &span, at: 0)
         key.encrypt(&span)
         return Self.element(mask.span, at: 0) ^ state
     }
