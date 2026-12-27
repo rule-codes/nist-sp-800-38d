@@ -10,11 +10,10 @@ extension NIST.SP.`800`.`38D` {
         let subkey: UInt128
 
         public init(key: NIST.FIPS.`197`.Key) {
-            var zero = InlineArray<16, UInt8>(repeating: 0)
-            var span = zero.mutableSpan
-            key.encrypt(&span)
+            var zero = NIST.FIPS.`197`.Block(0)
+            key.encrypt(&zero)
             self.key = key
-            self.subkey = Self.block(zero.span)
+            self.subkey = UInt128(zero)
         }
     }
 }
@@ -139,6 +138,10 @@ extension NIST.SP.`800`.`38D`.GCM {
         return value
     }
 
+    static func load(_ bytes: Span<UInt8>, at offset: Int) -> UInt128 {
+        bytes.bytes.load(fromByteOffset: offset, as: UInt128.self, .bigEndian)
+    }
+
     static func write(_ block: UInt128, to bytes: inout MutableSpan<UInt8>, at offset: Int) {
         var raw = bytes.mutableBytes
         raw.storeBytes(of: block, toByteOffset: offset, as: UInt128.self, .bigEndian)
@@ -246,7 +249,7 @@ extension NIST.SP.`800`.`38D`.GCM {
 
     func hash(_ bytes: Span<UInt8>, into state: inout UInt128) {
         for index in 0..<(bytes.count / 16) {
-            state = Self.multiply(state ^ bytes.bytes.load(fromByteOffset: 16 * index, as: UInt128.self, .bigEndian), subkey)
+            state = Self.multiply(state ^ Self.load(bytes, at: 16 * index), subkey)
         }
         let tail = bytes.extracting(last: bytes.count % 16)
         guard !tail.isEmpty else { return }
@@ -258,20 +261,25 @@ extension NIST.SP.`800`.`38D`.GCM {
         var written = output.mutableSpan
         var target = written._mutatingExtracting(last: text.count)
         var counter = counter
-        var storage = InlineArray<512, UInt8>(repeating: 0)
+        var storage = InlineArray<32, NIST.FIPS.`197`.Block>(repeating: NIST.FIPS.`197`.Block(0))
         for offset in stride(from: 0, to: text.count, by: 512) {
             let input = text.extracting(droppingFirst: offset).extracting(first: 512)
             let blocks = (input.count + 15) / 16
             var whole = storage.mutableSpan
-            var stream = whole._mutatingExtracting(first: 16 * blocks)
-            for block in 0..<blocks {
-                Self.write(counter, to: &stream, at: 16 * block)
+            var stream = whole._mutatingExtracting(first: blocks)
+            for block in stream.indices {
+                stream[block] = NIST.FIPS.`197`.Block(counter)
                 counter = Self.increment(counter)
             }
             key.encrypt(&stream)
             var rest = target._mutatingExtracting(droppingFirst: offset)
-            for index in input.indices {
-                rest[index] = input[index] ^ stream[index]
+            for block in 0..<(input.count / 16) {
+                Self.write(Self.load(input, at: 16 * block) ^ UInt128(stream[block]), to: &rest, at: 16 * block)
+            }
+            for slot in 0..<(input.count % 16) {
+                let index = 16 * (input.count / 16) + slot
+                let mask = UInt128(stream[input.count / 16]) >> UInt128(120 - 8 * slot)
+                rest[index] = input[index] ^ UInt8(truncatingIfNeeded: mask)
             }
         }
     }
@@ -291,10 +299,8 @@ extension NIST.SP.`800`.`38D`.GCM {
         hash(data, into: &state)
         hash(ciphertext, into: &state)
         let lengths = UInt128(UInt64(data.count) &* 8) << 64 | UInt128(UInt64(ciphertext.count) &* 8)
-        var mask = InlineArray<16, UInt8>(repeating: 0)
-        var span = mask.mutableSpan
-        Self.write(counter, to: &span, at: 0)
-        key.encrypt(&span)
-        return Self.multiply(state ^ lengths, subkey) ^ Self.block(mask.span)
+        var mask = NIST.FIPS.`197`.Block(counter)
+        key.encrypt(&mask)
+        return Self.multiply(state ^ lengths, subkey) ^ UInt128(mask)
     }
 }
