@@ -153,7 +153,8 @@ extension NIST.SP.`800`.`38D`.GCM {
                 try gcm.decrypt(
                     truncated,
                     initializationVector: hex(vector.initializationVector),
-                    authenticating: hex(vector.data)
+                    authenticating: hex(vector.data),
+                    tagLength: 12
                 ) == hex(vector.plaintext)
             )
         }
@@ -384,5 +385,42 @@ extension NIST.SP.`800`.`38D`.GCM {
                 #expect(NIST.SP.`800`.`38D`.GCM.multiply(left, left) == Self.reference(left, left))
             }
         }
+    }
+}
+
+extension NIST.SP.`800`.`38D`.GCM.Test {
+    static func check(_ test: Wycheproof.Test) throws {
+        let gcm = NIST.SP.`800`.`38D`.GCM(key: try NIST.FIPS.`197`.Key(hex(test.key)))
+        let sealed = NIST.SP.`800`.`38D`.Sealed(ciphertext: hex(test.ciphertext), tag: hex(test.tag))
+        let initializationVector = hex(test.initializationVector)
+        let data = hex(test.associated)
+        let plaintext = try? gcm.decrypt(sealed, initializationVector: initializationVector, authenticating: data)
+        #expect(plaintext == (test.result == .valid ? hex(test.message) : nil))
+        if test.result == .valid {
+            let produced = try gcm.encrypt(hex(test.message), initializationVector: initializationVector, authenticating: data)
+            #expect(produced == sealed)
+        }
+    }
+
+    @Test(arguments: Wycheproof.gcm)
+    func `Wycheproof AES-GCM vectors`(_ test: Wycheproof.Test) throws {
+        try Self.check(test)
+    }
+
+    @Test(arguments: Wycheproof.gmac)
+    func `Wycheproof AES-GMAC vectors`(_ test: Wycheproof.Test) throws {
+        try Self.check(test)
+    }
+
+    @Test
+    func `a tag cut short is refused unless that length was asked for`() throws {
+        let gcm = NIST.SP.`800`.`38D`.GCM(key: try NIST.FIPS.`197`.Key(hex(Self.key128)))
+        let initializationVector = hex("cafebabefacedbaddecaf888")
+        let sealed = try gcm.encrypt([1, 2, 3], initializationVector: initializationVector)
+        let short = NIST.SP.`800`.`38D`.Sealed(ciphertext: sealed.ciphertext, tag: Array(sealed.tag.prefix(4)))
+        #expect(throws: NIST.SP.`800`.`38D`.Error.tagLength(4)) {
+            try gcm.decrypt(short, initializationVector: initializationVector)
+        }
+        #expect(try gcm.decrypt(short, initializationVector: initializationVector, tagLength: 4) == [1, 2, 3])
     }
 }

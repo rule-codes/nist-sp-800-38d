@@ -114,9 +114,11 @@ extension NIST.SP.`800`.`38D`.GCM {
     public func decrypt(
         _ sealed: NIST.SP.`800`.`38D`.Sealed,
         initializationVector: [UInt8],
-        authenticating data: [UInt8] = []
+        authenticating data: [UInt8] = [],
+        tagLength: Int = 16
     ) throws(NIST.SP.`800`.`38D`.Error) -> [UInt8] {
-        try [UInt8](capacity: sealed.ciphertext.count) {
+        guard sealed.tag.count == tagLength else { throw .tagLength(sealed.tag.count) }
+        return try [UInt8](capacity: sealed.ciphertext.count) {
             (output: inout OutputSpan<UInt8>) throws(NIST.SP.`800`.`38D`.Error) in
             try open(
                 sealed.ciphertext.span,
