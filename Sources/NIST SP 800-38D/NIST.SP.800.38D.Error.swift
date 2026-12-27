@@ -5,6 +5,7 @@ extension NIST.SP.`800`.`38D` {
         case initializationVector
         case textLength(Int)
         case tagLength(Int)
+        case capacity(Int)
         case authentication
     }
 }

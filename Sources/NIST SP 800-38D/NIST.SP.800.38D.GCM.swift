@@ -14,17 +14,17 @@ extension NIST.SP.`800`.`38D` {
             var span = zero.mutableSpan
             key.encrypt(&span)
             self.key = key
-            self.subkey = Self.element(zero.span, at: 0)
+            self.subkey = Self.block(zero.span)
         }
     }
 }
 
 extension NIST.SP.`800`.`38D`.GCM {
-    public static let maximumTextLength = (1 << 32 - 2) * 16
+    public static let maximumTextLength = Int(clamping: 0xF_FFFF_FFE0 as UInt64)
 
     public static let tagLengths: [Int] = [4, 8, 12, 13, 14, 15, 16]
 
-    public static let tagLength = 16
+    public static var tagLength: Int { 16 }
 
     public func seal(
         _ plaintext: Span<UInt8>,
@@ -32,18 +32,11 @@ extension NIST.SP.`800`.`38D`.GCM {
         authenticating data: Span<UInt8>,
         into output: inout OutputSpan<UInt8>
     ) throws(NIST.SP.`800`.`38D`.Error) {
-        guard plaintext.count <= Self.maximumTextLength else { throw .textLength(plaintext.count) }
-        precondition(output.freeCapacity >= plaintext.count + Self.tagLength)
-        let counter = try preCounter(initializationVector)
-        var state: UInt128 = 0
-        hash(data, into: &state)
-        let start = output.count
-        crypt(plaintext, from: Self.increment(counter), into: &output)
-        hash(output.span.extracting(start..<output.count), into: &state)
-        let tag = tag(state, data: data.count, text: plaintext.count, counter: counter)
-        for index in 0..<16 {
-            output.append(UInt8(truncatingIfNeeded: tag >> UInt128(8 * (15 - index))))
+        guard output.freeCapacity >= Self.tagLength, output.freeCapacity - Self.tagLength >= plaintext.count else {
+            throw .capacity(output.freeCapacity)
         }
+        let tag = try encrypt(plaintext, initializationVector: initializationVector, authenticating: data, into: &output)
+        Self.append(tag, to: &output)
     }
 
     public func open(
@@ -53,14 +46,26 @@ extension NIST.SP.`800`.`38D`.GCM {
         into output: inout OutputSpan<UInt8>
     ) throws(NIST.SP.`800`.`38D`.Error) {
         guard sealed.count >= Self.tagLength else { throw .textLength(sealed.count) }
-        let split = sealed.count - Self.tagLength
         try open(
-            sealed.extracting(0..<split),
-            tag: sealed.extracting(split..<sealed.count),
+            sealed.extracting(droppingLast: Self.tagLength),
+            tag: sealed.extracting(last: Self.tagLength),
             initializationVector: initializationVector,
             authenticating: data,
             into: &output
         )
+    }
+
+    func encrypt(
+        _ plaintext: Span<UInt8>,
+        initializationVector: Span<UInt8>,
+        authenticating data: Span<UInt8>,
+        into output: inout OutputSpan<UInt8>
+    ) throws(NIST.SP.`800`.`38D`.Error) -> UInt128 {
+        guard plaintext.count <= Self.maximumTextLength else { throw .textLength(plaintext.count) }
+        guard output.freeCapacity >= plaintext.count else { throw .capacity(output.freeCapacity) }
+        let counter = try preCounter(initializationVector)
+        crypt(plaintext, from: Self.increment(counter), into: &output)
+        return tag(output.span.extracting(last: plaintext.count), authenticating: data, counter: counter)
     }
 
     func open(
@@ -72,15 +77,13 @@ extension NIST.SP.`800`.`38D`.GCM {
     ) throws(NIST.SP.`800`.`38D`.Error) {
         guard Self.tagLengths.contains(tag.count) else { throw .tagLength(tag.count) }
         guard ciphertext.count <= Self.maximumTextLength else { throw .textLength(ciphertext.count) }
-        precondition(output.freeCapacity >= ciphertext.count)
+        guard output.freeCapacity >= ciphertext.count else { throw .capacity(output.freeCapacity) }
         let counter = try preCounter(initializationVector)
-        var state: UInt128 = 0
-        hash(data, into: &state)
-        hash(ciphertext, into: &state)
-        let expected = self.tag(state, data: data.count, text: ciphertext.count, counter: counter)
+        var expected = self.tag(ciphertext, authenticating: data, counter: counter)
         var difference: UInt8 = 0
         for index in tag.indices {
-            difference |= UInt8(truncatingIfNeeded: expected >> UInt128(8 * (15 - index))) ^ tag[index]
+            difference |= UInt8(truncatingIfNeeded: expected >> 120) ^ tag[index]
+            expected <<= 8
         }
         guard difference == 0 else { throw .authentication }
         crypt(ciphertext, from: Self.increment(counter), into: &output)
@@ -93,13 +96,19 @@ extension NIST.SP.`800`.`38D`.GCM {
         initializationVector: [UInt8],
         authenticating data: [UInt8] = []
     ) throws(NIST.SP.`800`.`38D`.Error) -> NIST.SP.`800`.`38D`.Sealed {
-        let sealed = try [UInt8](capacity: plaintext.count + Self.tagLength) {
+        var tag: UInt128 = 0
+        let ciphertext = try [UInt8](capacity: plaintext.count) {
             (output: inout OutputSpan<UInt8>) throws(NIST.SP.`800`.`38D`.Error) in
-            try seal(plaintext.span, initializationVector: initializationVector.span, authenticating: data.span, into: &output)
+            tag = try encrypt(
+                plaintext.span,
+                initializationVector: initializationVector.span,
+                authenticating: data.span,
+                into: &output
+            )
         }
         return NIST.SP.`800`.`38D`.Sealed(
-            ciphertext: Array(sealed[..<plaintext.count]),
-            tag: Array(sealed[plaintext.count...])
+            ciphertext: ciphertext,
+            tag: [UInt8](capacity: Self.tagLength) { output in Self.append(tag, to: &output) }
         )
     }
 
@@ -122,25 +131,25 @@ extension NIST.SP.`800`.`38D`.GCM {
 }
 
 extension NIST.SP.`800`.`38D`.GCM {
-    static func element(_ bytes: Span<UInt8>, at offset: Int) -> UInt128 {
-        if offset + 16 <= bytes.count {
-            let high = bytes.bytes.load(fromByteOffset: offset, as: UInt64.self, .bigEndian)
-            let low = bytes.bytes.load(fromByteOffset: offset + 8, as: UInt64.self, .bigEndian)
-            return UInt128(high) << 64 | UInt128(low)
-        }
+    static func block(_ bytes: Span<UInt8>) -> UInt128 {
         var value: UInt128 = 0
         for index in 0..<16 {
-            let position = offset + index
-            let byte: UInt8 = position < bytes.count ? bytes[position] : 0
-            value = value << 8 | UInt128(byte)
+            value = value << 8 | UInt128(index < bytes.count ? bytes[index] : 0)
         }
         return value
     }
 
-    static func write(_ element: UInt128, to bytes: inout MutableSpan<UInt8>, at offset: Int) {
+    static func write(_ block: UInt128, to bytes: inout MutableSpan<UInt8>, at offset: Int) {
         var raw = bytes.mutableBytes
-        raw.storeBytes(of: UInt64(truncatingIfNeeded: element >> 64), toByteOffset: offset, as: UInt64.self, .bigEndian)
-        raw.storeBytes(of: UInt64(truncatingIfNeeded: element), toByteOffset: offset + 8, as: UInt64.self, .bigEndian)
+        raw.storeBytes(of: block, toByteOffset: offset, as: UInt128.self, .bigEndian)
+    }
+
+    static func append(_ block: UInt128, to output: inout OutputSpan<UInt8>) {
+        var rest = block
+        for _ in 0..<16 {
+            output.append(UInt8(truncatingIfNeeded: rest >> 120))
+            rest <<= 8
+        }
     }
 
     @inlinable
@@ -236,30 +245,33 @@ extension NIST.SP.`800`.`38D`.GCM {
     }
 
     func hash(_ bytes: Span<UInt8>, into state: inout UInt128) {
-        for offset in stride(from: 0, to: bytes.count, by: 16) {
-            state = Self.multiply(state ^ Self.element(bytes, at: offset), subkey)
+        for index in 0..<(bytes.count / 16) {
+            state = Self.multiply(state ^ bytes.bytes.load(fromByteOffset: 16 * index, as: UInt128.self, .bigEndian), subkey)
         }
+        let tail = bytes.extracting(last: bytes.count % 16)
+        guard !tail.isEmpty else { return }
+        state = Self.multiply(state ^ Self.block(tail), subkey)
     }
 
     func crypt(_ text: Span<UInt8>, from counter: UInt128, into output: inout OutputSpan<UInt8>) {
-        let start = output.count
         output.append(repeating: 0, count: text.count)
         var written = output.mutableSpan
+        var target = written._mutatingExtracting(last: text.count)
         var counter = counter
         var storage = InlineArray<512, UInt8>(repeating: 0)
         for offset in stride(from: 0, to: text.count, by: 512) {
-            let input = text.extracting(offset..<min(offset + 512, text.count))
+            let input = text.extracting(droppingFirst: offset).extracting(first: 512)
             let blocks = (input.count + 15) / 16
             var whole = storage.mutableSpan
-            var stream = whole._mutatingExtracting(0..<(16 * blocks))
+            var stream = whole._mutatingExtracting(first: 16 * blocks)
             for block in 0..<blocks {
                 Self.write(counter, to: &stream, at: 16 * block)
                 counter = Self.increment(counter)
             }
             key.encrypt(&stream)
-            var target = written._mutatingExtracting((start + offset)..<(start + offset + input.count))
+            var rest = target._mutatingExtracting(droppingFirst: offset)
             for index in input.indices {
-                target[index] = input[index] ^ stream[index]
+                rest[index] = input[index] ^ stream[index]
             }
         }
     }
@@ -267,21 +279,22 @@ extension NIST.SP.`800`.`38D`.GCM {
     func preCounter(_ initializationVector: Span<UInt8>) throws(NIST.SP.`800`.`38D`.Error) -> UInt128 {
         guard !initializationVector.isEmpty else { throw .initializationVector }
         guard initializationVector.count != 12 else {
-            return Self.element(initializationVector, at: 0) | 1
+            return Self.block(initializationVector) | 1
         }
         var state: UInt128 = 0
         hash(initializationVector, into: &state)
-        state = Self.multiply(state ^ (UInt128(initializationVector.count) &* 8), subkey)
-        return state
+        return Self.multiply(state ^ (UInt128(initializationVector.count) &* 8), subkey)
     }
 
-    func tag(_ state: UInt128, data: Int, text: Int, counter: UInt128) -> UInt128 {
-        let lengths = UInt128(UInt64(data) &* 8) << 64 | UInt128(UInt64(text) &* 8)
-        let state = Self.multiply(state ^ lengths, subkey)
+    func tag(_ ciphertext: Span<UInt8>, authenticating data: Span<UInt8>, counter: UInt128) -> UInt128 {
+        var state: UInt128 = 0
+        hash(data, into: &state)
+        hash(ciphertext, into: &state)
+        let lengths = UInt128(UInt64(data.count) &* 8) << 64 | UInt128(UInt64(ciphertext.count) &* 8)
         var mask = InlineArray<16, UInt8>(repeating: 0)
         var span = mask.mutableSpan
         Self.write(counter, to: &span, at: 0)
         key.encrypt(&span)
-        return Self.element(mask.span, at: 0) ^ state
+        return Self.multiply(state ^ lengths, subkey) ^ Self.block(mask.span)
     }
 }

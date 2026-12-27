@@ -255,6 +255,110 @@ extension NIST.SP.`800`.`38D`.GCM {
             #expect(output == [7])
         }
 
+        @Test(arguments: [(0, 0), (0, 15), (1, 16), (100, 115)])
+        func `sealing into an output without room for the text and the tag writes nothing`(_ count: Int, _ room: Int) throws {
+            let gcm = NIST.SP.`800`.`38D`.GCM(key: try NIST.FIPS.`197`.Key(hex(Self.key128)))
+            let (vector, none): ([UInt8], [UInt8]) = ([1], [])
+            let plaintext = [UInt8](repeating: 1, count: count)
+            let written = [UInt8](capacity: room) { (output: inout OutputSpan<UInt8>) in
+                #expect(throws: NIST.SP.`800`.`38D`.Error.capacity(room)) {
+                    try gcm.seal(plaintext.span, initializationVector: vector.span, authenticating: none.span, into: &output)
+                }
+            }
+            #expect(written.isEmpty)
+        }
+
+        @Test
+        func `opening into an output without room for the text writes nothing`() throws {
+            let gcm = NIST.SP.`800`.`38D`.GCM(key: try NIST.FIPS.`197`.Key(hex(Self.key128)))
+            let (vector, none): ([UInt8], [UInt8]) = ([1], [])
+            let sealed = try Self.seal(gcm, [UInt8](repeating: 1, count: 100), initializationVector: vector, data: [])
+            let written = [UInt8](capacity: 99) { (output: inout OutputSpan<UInt8>) in
+                #expect(throws: NIST.SP.`800`.`38D`.Error.capacity(99)) {
+                    try gcm.open(sealed.span, initializationVector: vector.span, authenticating: none.span, into: &output)
+                }
+            }
+            #expect(written.isEmpty)
+        }
+
+        @Test
+        func `a sealed text shorter than its tag is refused`() throws {
+            let gcm = NIST.SP.`800`.`38D`.GCM(key: try NIST.FIPS.`197`.Key(hex(Self.key128)))
+            let (vector, none): ([UInt8], [UInt8]) = ([1], [])
+            let short = [UInt8](repeating: 0, count: 15)
+            #expect(throws: NIST.SP.`800`.`38D`.Error.textLength(15)) {
+                try [UInt8](capacity: 16) { (output: inout OutputSpan<UInt8>) throws(NIST.SP.`800`.`38D`.Error) in
+                    try gcm.open(short.span, initializationVector: vector.span, authenticating: none.span, into: &output)
+                }
+            }
+        }
+
+        #if _pointerBitWidth(_64)
+            @Test
+            func `a text of 2^36 - 32 bytes is the longest one accepted`() throws {
+                #expect(NIST.SP.`800`.`38D`.GCM.maximumTextLength == 68_719_476_704)
+                let gcm = NIST.SP.`800`.`38D`.GCM(key: try NIST.FIPS.`197`.Key(hex(Self.key128)))
+                let (vector, none): ([UInt8], [UInt8]) = ([1], [])
+                let tag = [UInt8](repeating: 0, count: 16)
+                let maximum = NIST.SP.`800`.`38D`.GCM.maximumTextLength
+                withUnsafeTemporaryAllocation(of: UInt8.self, capacity: 1) { buffer in
+                    for (count, expected) in [
+                        (maximum, NIST.SP.`800`.`38D`.Error.capacity(0)), (maximum + 1, .textLength(maximum + 1)),
+                    ] {
+                        let text = unsafe Span(_unsafeStart: UnsafePointer(buffer.baseAddress!), count: count)
+                        var output = OutputSpan<UInt8>()
+                        #expect(throws: expected) {
+                            try gcm.encrypt(text, initializationVector: vector.span, authenticating: none.span, into: &output)
+                        }
+                        #expect(throws: expected) {
+                            try gcm.open(
+                                text,
+                                tag: tag.span,
+                                initializationVector: vector.span,
+                                authenticating: none.span,
+                                into: &output
+                            )
+                        }
+                    }
+                }
+            }
+        #endif
+
+        @Test(arguments: [0, 1, 15, 16, 17, 511, 512, 513, 1040])
+        func `encryption and the tag follow section 7.1 block by block`(_ count: Int) throws {
+            let key = try NIST.FIPS.`197`.Key(hex(Self.key128))
+            let plaintext = (0..<count).map { UInt8(truncatingIfNeeded: 31 &* $0 &+ 7) }
+            let data = (0..<(count % 37)).map { UInt8($0) }
+            func block(_ bytes: some Swift.Sequence<UInt8>) -> UInt128 {
+                let bytes = Array(bytes)
+                return (bytes + [UInt8](repeating: 0, count: 16 - bytes.count)).reduce(0) { $0 << 8 | UInt128($1) }
+            }
+            func encrypted(_ block: UInt128) throws -> [UInt8] {
+                try key.encrypt((0..<16).map { UInt8(truncatingIfNeeded: block >> UInt128(120 - 8 * $0)) })
+            }
+            let subkey = block(try encrypted(0))
+            let counter = (block(hex("cafebabefacedbaddecaf888")) | 0xFFFF_FFFF) - 0xFFFF_FFFE
+            var ciphertext: [UInt8] = []
+            for start in stride(from: 0, to: count, by: 16) {
+                let stream = try encrypted(counter + 1 + UInt128(start / 16))
+                ciphertext += zip(plaintext[start...], stream).map { $0 ^ $1 }
+            }
+            var state: UInt128 = 0
+            for text in [data, ciphertext] {
+                for start in stride(from: 0, to: text.count, by: 16) {
+                    state = Self.reference(state ^ block(text[start...].prefix(16)), subkey)
+                }
+            }
+            state = Self.reference(state ^ (UInt128(8 * data.count) << 64 | UInt128(8 * count)), subkey)
+            let sealed = try NIST.SP.`800`.`38D`.GCM(key: key).encrypt(
+                plaintext,
+                initializationVector: hex("cafebabefacedbaddecaf888"),
+                authenticating: data
+            )
+            #expect(sealed.ciphertext == ciphertext)
+            #expect(block(sealed.tag) == state ^ block(try encrypted(counter)))
+        }
+
         static func reference(_ left: UInt128, _ right: UInt128) -> UInt128 {
             var product: UInt128 = 0
             var multiple = right
