@@ -1,3 +1,4 @@
+internal import CPU
 public import NIST_FIPS_197
 public import NIST_SP_800
 
@@ -6,19 +7,21 @@ extension NIST.SP.`800`.`38D` {
         @usableFromInline
         let key: NIST.FIPS.`197`.Key
 
-        @usableFromInline
-        let subkey: UInt128
+        private let held: CPU.Secret.Held<UInt128>
 
         public init(key: NIST.FIPS.`197`.Key) {
             var zero = NIST.FIPS.`197`.Block(0)
             key.encrypt(&zero)
+            defer { CPU.Secret.wipe(&zero) }
             self.key = key
-            self.subkey = UInt128(zero)
+            self.held = CPU.Secret.Held(UInt128(zero))
         }
     }
 }
 
 extension NIST.SP.`800`.`38D`.GCM {
+    private var subkey: UInt128 { held.value }
+
     public static let maximumTextLength = Int(clamping: 0xF_FFFF_FFE0 as UInt64)
 
     public static let tagLengths: [Int] = [4, 8, 12, 13, 14, 15, 16]
@@ -250,6 +253,7 @@ extension NIST.SP.`800`.`38D`.GCM {
     }
 
     func hash(_ bytes: Span<UInt8>, into state: inout UInt128) {
+        let subkey = subkey
         for index in 0..<(bytes.count / 16) {
             state = Self.multiply(state ^ Self.load(bytes, at: 16 * index), subkey)
         }
@@ -264,6 +268,7 @@ extension NIST.SP.`800`.`38D`.GCM {
         var target = written._mutatingExtracting(last: text.count)
         var counter = counter
         var storage = InlineArray<32, NIST.FIPS.`197`.Block>(repeating: NIST.FIPS.`197`.Block(0))
+        defer { CPU.Secret.wipe(&storage) }
         for offset in stride(from: 0, to: text.count, by: 512) {
             let input = text.extracting(droppingFirst: offset).extracting(first: 512)
             let blocks = (input.count + 15) / 16
@@ -303,6 +308,7 @@ extension NIST.SP.`800`.`38D`.GCM {
         let lengths = UInt128(UInt64(data.count) &* 8) << 64 | UInt128(UInt64(ciphertext.count) &* 8)
         var mask = NIST.FIPS.`197`.Block(counter)
         key.encrypt(&mask)
+        defer { CPU.Secret.wipe(&mask) }
         return Self.multiply(state ^ lengths, subkey) ^ UInt128(mask)
     }
 }
