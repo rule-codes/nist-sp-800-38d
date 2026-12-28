@@ -32,7 +32,8 @@ let package = Package(
             name: "NIST SP 800-38D Tests",
             dependencies: [
                 .target(name: "NIST SP 800-38D")
-            ]
+            ],
+            exclude: ["Fixtures"]
         ),
     ],
     swiftLanguageModes: [.v6]
