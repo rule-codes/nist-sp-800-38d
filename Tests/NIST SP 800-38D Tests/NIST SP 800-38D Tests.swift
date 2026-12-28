@@ -394,11 +394,14 @@ extension NIST.SP.`800`.`38D`.GCM.Test {
         let sealed = NIST.SP.`800`.`38D`.Sealed(ciphertext: hex(test.ciphertext), tag: hex(test.tag))
         let initializationVector = hex(test.initializationVector)
         let data = hex(test.associated)
-        let plaintext = try? gcm.decrypt(sealed, initializationVector: initializationVector, authenticating: data)
-        #expect(plaintext == (test.result == .valid ? hex(test.message) : nil))
         if test.result == .valid {
+            #expect(try gcm.decrypt(sealed, initializationVector: initializationVector, authenticating: data) == hex(test.message))
             let produced = try gcm.encrypt(hex(test.message), initializationVector: initializationVector, authenticating: data)
             #expect(produced == sealed)
+        } else {
+            #expect(throws: NIST.SP.`800`.`38D`.Error.self) {
+                try gcm.decrypt(sealed, initializationVector: initializationVector, authenticating: data)
+            }
         }
     }
 
