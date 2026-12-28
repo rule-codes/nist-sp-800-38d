@@ -1,0 +1,24 @@
+name: Differential
+
+on:
+  workflow_dispatch:
+    inputs:
+      inputs:
+        description: Random inputs for each algorithm
+        type: number
+        default: 1000000
+      seed:
+        description: Seed of an earlier run to repeat it; empty draws one
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  differential:
+    name: differential
+    uses: rule-codes/.github/.github/workflows/differential.yml@main
+    with:
+      inputs: ${{ fromJSON(inputs.inputs) }}
+      seed: ${{ inputs.seed }}
