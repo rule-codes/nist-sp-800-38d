@@ -1,4 +1,5 @@
 import Byte
+import Cardinal
 import Foundation
 import NIST_FIPS_197
 import NIST_SP_800_38D
@@ -58,7 +59,7 @@ struct `NIST.SP.800-38D Differential Tests` {
                     .init(ciphertext: sealed.ciphertext, tag: tag),
                     initializationVector: example.vector,
                     authenticating: example.associated,
-                    tagLength: example.tagLength
+                    tagLength: Cardinal(UInt(example.tagLength))
                 )
                 let other = example.tampered(sealed.ciphertext + tag)
                 var accepted: UInt8 = 1
@@ -70,7 +71,7 @@ struct `NIST.SP.800-38D Differential Tests` {
                         ),
                         initializationVector: example.vector,
                         authenticating: other.associated,
-                        tagLength: example.tagLength
+                        tagLength: Cardinal(UInt(example.tagLength))
                     )
                 } catch {
                     accepted = 0

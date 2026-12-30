@@ -1,3 +1,4 @@
+import Cardinal
 import NIST_SP_800_38D
 import Testing
 
@@ -16,7 +17,7 @@ struct `NIST.SP.800-38D ACVP Tests` {
         }
         let sealed = NIST.SP.`800`.`38D`.Sealed(ciphertext: hex(sample.ciphertext), tag: hex(sample.tag))
         func opened() throws(NIST.SP.`800`.`38D`.Error) -> [UInt8] {
-            try gcm.decrypt(sealed, initializationVector: initializationVector, authenticating: associated, tagLength: sample.tagLength)
+            try gcm.decrypt(sealed, initializationVector: initializationVector, authenticating: associated, tagLength: Cardinal(UInt(sample.tagLength)))
         }
         if sample.isAuthentic {
             #expect(try opened() == hex(sample.plaintext))

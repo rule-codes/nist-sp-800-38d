@@ -1,4 +1,5 @@
 internal import CPU
+public import Cardinal
 public import NIST_FIPS_197
 public import NIST_SP_800
 
@@ -118,9 +119,9 @@ extension NIST.SP.`800`.`38D`.GCM {
         _ sealed: NIST.SP.`800`.`38D`.Sealed,
         initializationVector: [UInt8],
         authenticating data: [UInt8] = [],
-        tagLength: Int = 16
+        tagLength: Cardinal = 16
     ) throws(NIST.SP.`800`.`38D`.Error) -> [UInt8] {
-        guard sealed.tag.count == tagLength else { throw .tagLength(sealed.tag.count) }
+        guard Cardinal(UInt(sealed.tag.count)) == tagLength else { throw .tagLength(sealed.tag.count) }
         return try [UInt8](capacity: sealed.ciphertext.count) {
             (output: inout OutputSpan<UInt8>) throws(NIST.SP.`800`.`38D`.Error) in
             try open(
