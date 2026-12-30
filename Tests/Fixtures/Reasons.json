@@ -1,38 +1,17 @@
 [
   {
-    "place": "Sources/NIST SP 800-38D/NIST.SP.800.38D.GCM.swift open index",
-    "digest": "8d4ac09fc1fc198c-5688c9a648ac2500",
-    "claim": "safe",
-    "reason": "extracting(droppingLast:) takes every count that is not negative and clamps one that is too large; the count is Self.tagLength, which returns 16.",
-    "writer": 9820
-  },
-  {
-    "place": "Sources/NIST SP 800-38D/NIST.SP.800.38D.GCM.swift open index",
-    "digest": "e39111f27c3e971a-5688c9a648ac2500",
-    "claim": "safe",
-    "reason": "extracting(last:) takes every count that is not negative and clamps one that is too large; the count is Self.tagLength, which returns 16.",
-    "writer": 9820
-  },
-  {
-    "place": "Sources/NIST SP 800-38D/NIST.SP.800.38D.GCM.swift encrypt index",
-    "digest": "3354889bc60172f9-3cb66de2b1570e8f",
-    "claim": "safe",
-    "reason": "extracting(last:) takes every count that is not negative, and the count here is the count of the span plaintext, which is never negative.",
-    "writer": 9820
-  },
-  {
     "place": "Sources/NIST SP 800-38D/NIST.SP.800.38D.GCM.swift load unseen",
-    "digest": "9dd7d1713e5e460d-ad913102bee9b10b",
+    "digest": "9dd7d1713e5e460d-54b011cac6e20ec6",
     "claim": "safe",
     "reason": "The load needs 16 bytes at offset. This function is not public and has two callers: hash passes 16 * index for an index below bytes.count / 16, and crypt passes 16 * block for a block below input.count / 16, so offset + 16 is at most the count of the span they pass.",
-    "writer": 9820
+    "writer": 11690
   },
   {
     "place": "Sources/NIST SP 800-38D/NIST.SP.800.38D.GCM.swift write unseen",
-    "digest": "f2549207e95223a7-ad913102bee9b10b",
+    "digest": "f2549207e95223a7-54b011cac6e20ec6",
     "claim": "safe",
     "reason": "The store needs 16 bytes at offset. This function is not public and its one caller, crypt, passes 16 * block for a block below input.count / 16, with the span rest, which has at least input.count bytes: rest and input start at the same offset of two spans of text.count bytes.",
-    "writer": 9820
+    "writer": 11690
   },
   {
     "place": "Sources/NIST SP 800-38D/NIST.SP.800.38D.GCM.swift append precondition",
@@ -42,80 +21,52 @@
     "writer": 9820
   },
   {
-    "place": "Sources/NIST SP 800-38D/NIST.SP.800.38D.GCM.swift hash index",
-    "digest": "1973c1cc9c54b3a4-131777857e504764",
+    "place": "Sources/NIST SP 800-38D/NIST.SP.800.38D.GCM.swift crypt precondition",
+    "digest": "be5ffa68dd2c5626-622f07158465f4af",
     "claim": "safe",
-    "reason": "extracting(last:) takes every count that is not negative, and the remainder of bytes.count, which is never negative, by 16 is not negative.",
-    "writer": 9820
+    "reason": "The count is the count of a span, never negative, and there is room for it: this function is not public, and both callers, encrypt and open over spans, throw capacity unless output.freeCapacity is at least the count of the text they pass.",
+    "writer": 11690
   },
   {
     "place": "Sources/NIST SP 800-38D/NIST.SP.800.38D.GCM.swift crypt precondition",
-    "digest": "be5ffa68dd2c5626-de1ee290c69f4490",
-    "claim": "safe",
-    "reason": "The count is the count of a span, never negative, and there is room for it: this function is not public, and both callers, encrypt and open over spans, throw capacity unless output.freeCapacity is at least the count of the text they pass.",
-    "writer": 9820
-  },
-  {
-    "place": "Sources/NIST SP 800-38D/NIST.SP.800.38D.GCM.swift crypt unseen",
-    "digest": "e6c05a13a611955e-de1ee290c69f4490",
-    "claim": "safe",
-    "reason": "_mutatingExtracting(last:) takes every count that is not negative, and the count here is the count of the span text, which is never negative.",
-    "writer": 9820
-  },
-  {
-    "place": "Sources/NIST SP 800-38D/NIST.SP.800.38D.GCM.swift crypt index",
-    "digest": "03c4be808e9c4dbe-de1ee290c69f4490",
+    "digest": "3075e4b44ec987bd-622f07158465f4af",
     "claim": "safe",
     "reason": "extracting(droppingFirst:) takes every count that is not negative, and offset comes from a stride that starts at 0 and goes up by 512.",
-    "writer": 9820
+    "writer": 11690
   },
   {
-    "place": "Sources/NIST SP 800-38D/NIST.SP.800.38D.GCM.swift crypt unseen",
-    "digest": "700e87e6138efc22-de1ee290c69f4490",
-    "claim": "safe",
-    "reason": "extracting(first:) takes every count that is not negative and clamps one that is too large; the count is the literal 512.",
-    "writer": 9820
-  },
-  {
-    "place": "Sources/NIST SP 800-38D/NIST.SP.800.38D.GCM.swift crypt unseen",
-    "digest": "06a6666ecb31c7da-de1ee290c69f4490",
-    "claim": "safe",
-    "reason": "_mutatingExtracting(first:) takes every count that is not negative and clamps one that is too large; blocks is (input.count + 15) / 16 of a span, which is never negative.",
-    "writer": 9820
-  },
-  {
-    "place": "Sources/NIST SP 800-38D/NIST.SP.800.38D.GCM.swift crypt unseen",
-    "digest": "6a536fc319c8cfc2-de1ee290c69f4490",
+    "place": "Sources/NIST SP 800-38D/NIST.SP.800.38D.GCM.swift crypt precondition",
+    "digest": "78a8c04e7d787405-622f07158465f4af",
     "claim": "safe",
     "reason": "_mutatingExtracting(droppingFirst:) takes every count that is not negative, and offset comes from a stride that starts at 0 and goes up by 512.",
-    "writer": 9820
+    "writer": 11690
   },
   {
     "place": "Sources/NIST SP 800-38D/NIST.SP.800.38D.GCM.swift crypt index",
-    "digest": "e48cf7cafdd5a349-de1ee290c69f4490",
+    "digest": "e48cf7cafdd5a349-622f07158465f4af",
     "claim": "safe",
     "reason": "input has at most 512 bytes, so blocks is at most 32 and stream has that many blocks of the 32 in storage. blocks is input.count / 16 rounded up, and block is below input.count / 16.",
-    "writer": 9820
+    "writer": 11690
   },
   {
     "place": "Sources/NIST SP 800-38D/NIST.SP.800.38D.GCM.swift crypt index",
-    "digest": "e60563f9e1abdfdd-de1ee290c69f4490",
+    "digest": "e60563f9e1abdfdd-622f07158465f4af",
     "claim": "safe",
     "reason": "input has at most 512 bytes, so blocks is at most 32 and stream has that many blocks of the 32 in storage. The loop runs only when input.count % 16 is above 0, and then blocks is input.count / 16 + 1.",
-    "writer": 9820
+    "writer": 11690
   },
   {
     "place": "Sources/NIST SP 800-38D/NIST.SP.800.38D.GCM.swift crypt index",
-    "digest": "e61e23ff127164c6-de1ee290c69f4490",
+    "digest": "e61e23ff127164c6-622f07158465f4af",
     "claim": "safe",
     "reason": "target has text.count bytes and rest is target without its first offset bytes. input is text without its first offset bytes, cut at 512, so rest has at least input.count bytes. index is 16 * (input.count / 16) and a slot below input.count % 16, so it is below input.count.",
-    "writer": 9820
+    "writer": 11690
   },
   {
     "place": "Sources/NIST SP 800-38D/NIST.SP.800.38D.GCM.swift crypt index",
-    "digest": "71a280db2b7dd930-de1ee290c69f4490",
+    "digest": "71a280db2b7dd930-622f07158465f4af",
     "claim": "safe",
     "reason": "index is 16 * (input.count / 16) and a slot below input.count % 16, so it is below input.count.",
-    "writer": 9820
+    "writer": 11690
   }
 ]
