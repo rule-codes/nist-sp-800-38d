@@ -1,15 +1,21 @@
 # nist-sp-800-38d
 
+An independent implementation of NIST SP 800-38D. Not affiliated with, endorsed by or certified by NIST.
+
 GCM, NIST SP 800-38D
 
 Class: standard.
 
-Licence: AGPL 3.0 only, or the [commercial licence](https://rule.codes/licence), from €1,000 a year.
+Licence: AGPL 3.0 only, or the [commercial licence](https://rule.codes/licence), from €2,000 a year.
 
 ## Install
 
 - `.package(url: "https://github.com/rule-codes/nist-sp-800-38d", branch: "main")`
 - `.product(name: "NIST SP 800-38D", package: "nist-sp-800-38d")`
+
+Module `Tagged` here has the same name as the one of pointfreeco/swift-tagged; to use both, write:
+
+`.product(name: "Tagged", package: "swift-tagged", moduleAliases: ["Tagged": "PointFreeTagged"])`
 
 ## Products
 
