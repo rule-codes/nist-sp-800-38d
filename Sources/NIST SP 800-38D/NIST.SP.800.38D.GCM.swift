@@ -88,7 +88,7 @@ extension NIST.SP.`800`.`38D`.GCM {
             difference |= UInt8(truncatingIfNeeded: expected >> 120) ^ tag[index]
             expected <<= 8
         }
-        guard difference == 0 else { throw .authentication }
+        guard CPU.Secret.release(difference) == 0 else { throw .authentication }
         crypt(ciphertext, from: Self.increment(counter), into: &output)
     }
 }
