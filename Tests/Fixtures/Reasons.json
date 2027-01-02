@@ -1,72 +1,9 @@
 [
   {
-    "place": "Sources/NIST SP 800-38D/NIST.SP.800.38D.GCM.swift load unseen",
-    "digest": "9dd7d1713e5e460d-54b011cac6e20ec6",
-    "claim": "safe",
-    "reason": "The load needs 16 bytes at offset. This function is not public and has two callers: hash passes 16 * index for an index below bytes.count / 16, and crypt passes 16 * block for a block below input.count / 16, so offset + 16 is at most the count of the span they pass.",
-    "writer": 11690
-  },
-  {
-    "place": "Sources/NIST SP 800-38D/NIST.SP.800.38D.GCM.swift write unseen",
-    "digest": "f2549207e95223a7-54b011cac6e20ec6",
-    "claim": "safe",
-    "reason": "The store needs 16 bytes at offset. This function is not public and its one caller, crypt, passes 16 * block for a block below input.count / 16, with the span rest, which has at least input.count bytes: rest and input start at the same offset of two spans of text.count bytes.",
-    "writer": 11690
-  },
-  {
     "place": "Sources/NIST SP 800-38D/NIST.SP.800.38D.GCM.swift append precondition",
     "digest": "05caedff0648ee87-db5e55cadb38fea6",
     "claim": "safe",
     "reason": "The loop appends 16 bytes. This function is not public and has two callers: seal throws capacity before it writes unless there is room for the plaintext and the 16 bytes of the tag, and encrypt makes an array with a capacity of tagLength, which returns 16.",
     "writer": 9820
-  },
-  {
-    "place": "Sources/NIST SP 800-38D/NIST.SP.800.38D.GCM.swift crypt precondition",
-    "digest": "be5ffa68dd2c5626-622f07158465f4af",
-    "claim": "safe",
-    "reason": "The count is the count of a span, never negative, and there is room for it: this function is not public, and both callers, encrypt and open over spans, throw capacity unless output.freeCapacity is at least the count of the text they pass.",
-    "writer": 11690
-  },
-  {
-    "place": "Sources/NIST SP 800-38D/NIST.SP.800.38D.GCM.swift crypt precondition",
-    "digest": "3075e4b44ec987bd-622f07158465f4af",
-    "claim": "safe",
-    "reason": "extracting(droppingFirst:) takes every count that is not negative, and offset comes from a stride that starts at 0 and goes up by 512.",
-    "writer": 11690
-  },
-  {
-    "place": "Sources/NIST SP 800-38D/NIST.SP.800.38D.GCM.swift crypt precondition",
-    "digest": "78a8c04e7d787405-622f07158465f4af",
-    "claim": "safe",
-    "reason": "_mutatingExtracting(droppingFirst:) takes every count that is not negative, and offset comes from a stride that starts at 0 and goes up by 512.",
-    "writer": 11690
-  },
-  {
-    "place": "Sources/NIST SP 800-38D/NIST.SP.800.38D.GCM.swift crypt index",
-    "digest": "e48cf7cafdd5a349-622f07158465f4af",
-    "claim": "safe",
-    "reason": "input has at most 512 bytes, so blocks is at most 32 and stream has that many blocks of the 32 in storage. blocks is input.count / 16 rounded up, and block is below input.count / 16.",
-    "writer": 11690
-  },
-  {
-    "place": "Sources/NIST SP 800-38D/NIST.SP.800.38D.GCM.swift crypt index",
-    "digest": "e60563f9e1abdfdd-622f07158465f4af",
-    "claim": "safe",
-    "reason": "input has at most 512 bytes, so blocks is at most 32 and stream has that many blocks of the 32 in storage. The loop runs only when input.count % 16 is above 0, and then blocks is input.count / 16 + 1.",
-    "writer": 11690
-  },
-  {
-    "place": "Sources/NIST SP 800-38D/NIST.SP.800.38D.GCM.swift crypt index",
-    "digest": "e61e23ff127164c6-622f07158465f4af",
-    "claim": "safe",
-    "reason": "target has text.count bytes and rest is target without its first offset bytes. input is text without its first offset bytes, cut at 512, so rest has at least input.count bytes. index is 16 * (input.count / 16) and a slot below input.count % 16, so it is below input.count.",
-    "writer": 11690
-  },
-  {
-    "place": "Sources/NIST SP 800-38D/NIST.SP.800.38D.GCM.swift crypt index",
-    "digest": "71a280db2b7dd930-622f07158465f4af",
-    "claim": "safe",
-    "reason": "index is 16 * (input.count / 16) and a slot below input.count % 16, so it is below input.count.",
-    "writer": 11690
   }
 ]
